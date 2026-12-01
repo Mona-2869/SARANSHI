@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SARANSHI — Multilingual Knowledge Graph</title>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.2/cytoscape.min.js"></script>
+<style>
+:root{--bg:#f6f1e3;--panel:#fffdf6;--ink:#1d2b22;--mute:#5f6b5c;--line:#ddd5bd;--acc:#2f6b3f;
+--PERSON:#b45309;--ORGANIZATION:#2f6b3f;--LOCATION:#0f766e;--DATE:#8b5e3c;--ENTITY:#64748b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hind Siliguri",system-ui,sans-serif}
+header{padding:20px 28px;background:linear-gradient(120deg,#164e3b,#2f6b3f 55%,#087f8c);color:#f6f1e3}
+h1{margin:0;font-size:26px;font-weight:700}
+header p{margin:2px 0 0;color:#d6e4cf;font-size:14px}
+main{display:grid;grid-template-columns:minmax(300px,380px) 1fr;gap:20px;padding:20px 28px}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+section{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;min-width:0}
+h2{margin:0 0 10px;font-size:17px}
+textarea{width:100%;height:190px;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit;resize:vertical}
+button,.btn{font:inherit;font-size:14px;padding:6px 12px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button.go{background:var(--acc);border-color:var(--acc);color:#f6f1e3;font-weight:500}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+#status{font-size:14px;color:var(--mute);min-height:22px}
+#status.err{color:#b91c1c}
+#cy{height:560px;border:1px solid var(--line);border-radius:8px;background:#fffefa}
+#cy:empty:after{content:"Graph appears here after extraction";display:block;color:#7c8678;text-align:center;padding-top:220px}
+.graph-tools{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.graph-tools button{font-size:12px}
+.dataset-links a{display:inline-block;margin:4px 8px 4px 0;color:#176b52;font-weight:600}
+
+.legend{display:flex;gap:14px;font-size:13px;color:var(--mute);margin-bottom:8px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px}
+.wide{grid-column:1/-1}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+.tag{font-size:12px;padding:1px 6px;border-radius:10px;background:var(--bg);border:1px solid var(--line)}
+.ev{color:var(--mute);max-width:420px}
+input[type=search]{padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit;font-size:14px}
+.note{font-size:13px;color:var(--mute)}
+nav{display:flex;gap:4px;padding:8px 28px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+nav button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:8px 14px;font-weight:500}
+nav button.on{border-bottom-color:var(--acc);color:var(--acc)}
+mark.e{color:#fff;padding:1px 5px;border-radius:4px}
+mark.e small{font-size:10px;margin-left:4px;opacity:.85}
+#nerOut p{margin:0 0 8px;font-size:18px;line-height:2.1}
+.chip{display:inline-block;margin:0 8px 8px 0;padding:2px 10px;border-radius:12px;color:#fff;font-size:13px}
+.bar{height:10px;background:var(--acc);border-radius:3px}
+.err{color:#b91c1c}
+</style>
+</head>
+<body>
+<header>
+  <h1>SARANSHI</h1>
+  <p>Multilingual text → entities → evidence-linked relationships → clear knowledge graph</p>
+</header>
+<nav>
+  <button data-t="graph">Graph</button><button data-t="ner">NER Studio</button>
+  <button data-t="stats">Graph analytics</button><button data-t="eval">Evaluation</button><button data-t="data">Dataset import</button>
+</nav>
+<main>
+  <section data-tab="graph ner">
+    <h2>Text input · Any language</h2>
+    <textarea id="text" placeholder="Paste English, Bengali, Hindi, or mixed-language text here…"></textarea>
+    <div class="row">
+      <button class="go" id="run">Extract graph</button>
+      <button id="nerBtn">Analyze entities (NER)</button>
+      <button id="demo">Load demo text</button>
+      <label class="btn">Upload .txt<input id="file" type="file" accept=".txt" hidden></label>
+    </div>
+    <div id="status" role="status"></div>
+    <p class="note">Uses transparent multilingual rules/heuristics by default. Optional Indic NER model can be configured. Results are suggestions; verify evidence. Demo is illustrative data.</p>
+    <div class="row">
+      <a class="btn" href="/api/export?fmt=json">Export JSON</a>
+      <a class="btn" href="/api/export?fmt=csv">Export CSV</a>
+      <button id="reset">Clear all data</button>
+    </div>
+  </section>
+
+  <section data-tab="graph">
+    <h2>Graph explorer <span class="note" id="stats"></span></h2>
+    <div class="legend">
+      <span><i class="dot" style="background:var(--PERSON)"></i>Person</span>
+      <span><i class="dot" style="background:var(--ORGANIZATION)"></i>Organization</span>
+      <span><i class="dot" style="background:var(--LOCATION)"></i>Location</span>
+      <span><i class="dot" style="background:var(--DATE)"></i>Date</span><span><i class="dot" style="background:var(--ENTITY)"></i>Other</span>
+    </div>
+    <div class="graph-tools"><button id="fit">Fit graph</button><button id="layout">Re-layout</button><button id="toggleLabels">Hide relation labels</button></div>
+    <div id="cy"></div>
+    <p class="note" id="sel">Click a relationship edge to see its evidence sentence. Nodes are entities; arrows show extracted relation direction.</p>
+  </section>
+
+  <section class="wide" data-tab="graph">
+    <h2>Triples</h2>
+    <div class="row"><input type="search" id="q" placeholder="Search entity or relation"></div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Subject</th><th>Predicate</th><th>Object</th><th>Conf.</th><th>Evidence</th><th>Review</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p class="note" id="empty">No relationships yet. Paste text and select Extract graph. Entity nodes will also appear when recognized.</p>
+  </section>
+<section data-tab="ner">
+    <h2>NER Studio</h2>
+    <p class="note">Entities are highlighted in the text. Nothing is saved to the graph from this tab.</p>
+    <div id="nerOut"><p class="note">Paste any-language text on the left and select Analyze entities.</p></div>
+  </section>
+
+  <section class="wide" data-tab="stats">
+    <h2>Graph analytics</h2><div id="statOut"></div>
+  </section>
+
+  <section class="wide" data-tab="eval">
+    <h2>Evaluation against gold annotations</h2>
+    <p class="note">Paste your manually annotated gold data as JSON. Predictions are the entities and triples currently in the graph (rejected triples excluded). Matching is exact.</p>
+    <textarea id="gold" style="height:150px;font-family:monospace;font-size:13px" placeholder='{"entities":[["name","PERSON"]],"triples":[["subject","BORN_IN","object"]]}'></textarea>
+    <div class="row"><button class="go" id="evBtn">Compute precision, recall, F1</button><button id="goldDemo">Load demo gold</button></div>
+    <div class="scroll" id="evOut"></div>
+  </section>
+
+  <section class="wide" data-tab="data">
+    <h2>Dataset import</h2>
+    <p class="note">Upload CSV, JSON, JSONL or TXT. Text rows are checked for empty/duplicate entries; any language is accepted. Check dataset licences before use.</p><div class="dataset-links"><a target="_blank" rel="noopener" href="https://aikosh.indiaai.gov.in/home">AIKosh / IndiaAI datasets ↗</a><a target="_blank" rel="noopener" href="https://ai4bharat.iitm.ac.in/naamapadam">AI4Bharat Naamapadam NER ↗</a><a target="_blank" rel="noopener" href="https://huggingface.co/ai4bharat/IndicNER">IndicNER model ↗</a><a target="_blank" rel="noopener" href="https://github.com/AI4Bharat/indicnlp_catalog">Indic NLP resources ↗</a></div>
+    <div class="row">
+      <label class="btn">Choose file<input id="dsFile" type="file" accept=".csv,.json,.jsonl,.txt" hidden></label>
+      <button id="dsSample">Use sample dataset</button>
+      <select id="dsCol" aria-label="Text column"></select>
+      <button class="go" id="dsRun">Extract from valid rows</button>
+    </div>
+    <div id="dsInfo" class="note">No dataset loaded.</div>
+    <div class="scroll"><table id="dsPrev"></table></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const COL = {ENTITY:'#64748b', PERSON:'#b45309', ORGANIZATION:'#2f6b3f', LOCATION:'#0f766e', DATE:'#8b5e3c'};
+const DEMO = "Microsoft was founded by Bill Gates and Paul Allen in 1975. Microsoft is headquartered in Redmond, Washington. Bill Gates lives in Seattle. India is a country in South Asia. New Delhi is the capital of India. ISRO is located in Bengaluru.";
+let cy, graph = {nodes: [], edges: []};
+
+function say(msg, err) { $('status').textContent = msg; $('status').className = err ? 'err' : ''; }
+
+async function refresh() {
+  graph = await (await fetch('/api/graph')).json();
+  const nodes = graph.nodes;
+  $('stats').textContent = `${nodes.length} nodes · ${graph.edges.length} edges`;
+  if (typeof cytoscape !== 'undefined') {
+    if (cy) cy.destroy();
+    cy = cytoscape({
+      container: $('cy'),
+      elements: [
+        ...nodes.map(n => ({data: {id: 'n' + n.id, label: n.name, type: n.type}})),
+        ...graph.edges.map(e => ({data: {id: 'e' + e.id, source: 'n' + e.s, target: 'n' + e.o, label: e.p.replaceAll('_',' '), evidence: e.evidence, confidence: e.conf}}))
+      ],
+      style: [
+        {selector: 'node', style: {label: 'data(label)', 'background-color': ele => COL[ele.data('type')] || COL.ENTITY,
+          color: '#14251c', 'font-size': 12, 'font-weight': 600, 'text-valign': 'bottom', 'text-halign':'center', 'text-margin-y': 8,
+          'text-wrap':'wrap', 'text-max-width':100, 'text-background-color':'#fffefa', 'text-background-opacity':.92, 'text-background-padding':3,
+          width: 42, height: 42, 'border-width':2, 'border-color':'#ffffff'}},
+        {selector: 'edge', style: {label: 'data(label)', 'font-size': 10, 'font-weight':600, width: 2.5, 'curve-style': 'bezier',
+          'target-arrow-shape': 'triangle', 'target-arrow-size': 8, 'line-color': '#718c76', 'target-arrow-color': '#718c76',
+          color: '#18382a', 'text-rotation': 'none', 'text-wrap':'wrap', 'text-max-width':100, 'text-background-color':'#f6f1e3',
+          'text-background-opacity':.95, 'text-background-padding':3, 'text-margin-y':-5, 'opacity':.88}},
+        {selector: 'edge[label = "MENTIONED WITH"]', style: {'line-style':'dashed','line-color':'#9aa5a0','target-arrow-color':'#9aa5a0','font-size':9,'opacity':.55}},
+        {selector: ':selected', style: {'line-color': '#0f766e', 'target-arrow-color':'#0f766e', 'border-width':4, 'border-color':'#0f766e', width:4}}
+      ],
+      layout: {name: 'cose', animate: false, padding: 60, nodeRepulsion: 6500, idealEdgeLength: 130, edgeElasticity: 100, gravity: .18, componentSpacing: 100, nestingFactor: 1.2, numIter: 1200}
+    });
+    cy.on('tap', 'edge', ev => $('sel').textContent = 'Relationship: ' + ev.target.data('label') + ' · Evidence: ' + ev.target.data('evidence'));
+    cy.on('tap', 'node', ev => $('sel').textContent = 'Entity: ' + ev.target.data('label') + ' · Type: ' + ev.target.data('type'));
+    if ($('toggleLabels').dataset.hidden === 'true') cy.edges().style('label','');
+  } else $('cy').textContent = 'Graph library could not load. Check your internet connection.';
+  renderRows();
+}
+
+function renderRows() {
+  const q = $('q').value.trim();
+  const rows = graph.edges.filter(e => !q || (e.sn + e.p + e.tn).includes(q));
+  $('empty').style.display = rows.length ? 'none' : 'block';
+  $('rows').innerHTML = rows.map(e => `<tr>
+    <td>${esc(e.sn)}</td><td><span class="tag">${esc(e.p)}</span></td><td>${esc(e.tn)}</td>
+    <td>${e.conf.toFixed(2)}</td><td class="ev">${esc(e.evidence)}</td>
+    <td>${e.status === 'accepted' ? 'Accepted' : `<button data-id="${e.id}" data-s="accepted">Accept</button>`}
+        <button data-id="${e.id}" data-s="rejected">Reject</button></td></tr>`).join('');
+}
+
+$('run').onclick = async () => {
+  const text = $('text').value.trim();
+  if (!text) return say('Paste text first, or load the demo text.', true);
+  say('Extracting graph for this input…');
+  const r = await fetch('/api/process', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text})});
+  const d = await r.json();
+  if (!r.ok) return say(d.error || 'Extraction failed.', true);
+  say(`Detected ${d.lang}. Found ${d.mentions.length} entity mentions and ${d.triples.length} relationships. Previous graph replaced. Extractor: ${d.extractor}.`);
+  refresh();
+};
+$('demo').onclick = () => { $('text').value = DEMO; say('English demo text loaded. This is illustrative sample data.'); };
+$('file').onchange = e => { const f = e.target.files[0]; if (f) f.text().then(t => { $('text').value = t; say('Loaded ' + f.name); }); };
+$('reset').onclick = async () => { if (confirm('Delete all stored entities and triples?')) { await fetch('/api/reset', {method: 'DELETE'}); say('All data cleared.'); refresh(); } };
+$('q').oninput = renderRows;
+$('rows').onclick = async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  await fetch(`/api/relation/${b.dataset.id}/${b.dataset.s}`, {method: 'POST'});
+  refresh();
+};
+
+$('fit').onclick = () => { if (cy) cy.fit(undefined, 45); };
+$('layout').onclick = () => { if (cy) cy.layout({name:'cose', animate:true, animationDuration:450, padding:55, nodeRepulsion:6500, idealEdgeLength:130, componentSpacing:100}).run(); };
+$('toggleLabels').onclick = () => { if (!cy) return; const hide = $('toggleLabels').dataset.hidden !== 'true'; $('toggleLabels').dataset.hidden = hide ? 'true' : 'false'; cy.edges().style('label', hide ? '' : 'data(label)'); $('toggleLabels').textContent = hide ? 'Show relation labels' : 'Hide relation labels'; };
+
+/* ---------- tabs ---------- */
+function tab(t){
+  document.querySelectorAll('[data-tab]').forEach(s => s.style.display = s.dataset.tab.split(' ').includes(t) ? '' : 'none');
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  if (t === 'stats') stats();
+  if (t === 'graph' && cy) cy.resize();
+}
+document.querySelector('nav').onclick = e => { const b = e.target.closest('button'); if (b) tab(b.dataset.t); };
+
+/* ---------- NER Studio ---------- */
+$('nerBtn').onclick = async () => {
+  const text = $('text').value.trim();
+  if (!text) return say('Paste text first, or load the demo text.', true);
+  const r = await fetch('/api/ner', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text})});
+  const d = await r.json();
+  if (!r.ok) return say(d.error || 'NER failed.', true);
+  const cnt = {}, uniq = {}; let html = '';
+  for (const s of d.sentences) {
+    let p = 0, h = '';
+    for (const e of s.entities) {
+      h += esc(s.text.slice(p, e.start)) + `<mark class="e" style="background:${COL[e.type]}" title="${e.type}, confidence ${Number(e.conf ?? .7).toFixed(2)}">${esc(s.text.slice(e.start, e.end))}<small>${e.type}</small></mark>`;
+      p = e.end; cnt[e.type] = (cnt[e.type] || 0) + 1;
+      const k = e.name + '|' + e.type; uniq[k] = (uniq[k] || 0) + 1;
+    }
+    html += `<p>${h + esc(s.text.slice(p))}</p>`;
+  }
+  const chips = Object.entries(cnt).map(([t, n]) => `<span class="chip" style="background:${COL[t]}">${t}: ${n}</span>`).join('');
+  const rows = Object.entries(uniq).map(([k, n]) => { const [name, type] = k.split('|'); return `<tr><td>${esc(name)}</td><td><span class="tag">${type}</span></td><td>${n}</td></tr>`; }).join('');
+  $('nerOut').innerHTML = (chips || '<p class="note">No entities were recognized by the current fallback. Try adding clearer proper names, or configure a supported Indic NER model.</p>') +
+    html + (rows ? `<table><thead><tr><th>Entity</th><th>Type</th><th>Mentions</th></tr></thead><tbody>${rows}</tbody></table>` : '');
+  say(`NER found ${Object.values(cnt).reduce((a, b) => a + b, 0)} entity mentions.`);
+};
+
+/* ---------- Graph analytics ---------- */
+function stats() {
+  const used = new Set(graph.edges.flatMap(e => [e.s, e.o])), n = used.size, m = graph.edges.length;
+  if (!m) return $('statOut').innerHTML = '<p class="note">No graph yet. Extract some text first.</p>';
+  const par = {}, f = x => { if (par[x] === undefined) par[x] = x; return par[x] === x ? x : (par[x] = f(par[x])); };
+  graph.edges.forEach(e => { par[f(e.s)] = f(e.o); });
+  const comps = new Set([...used].map(f)).size, deg = {}, rel = {};
+  graph.edges.forEach(e => { deg[e.s] = (deg[e.s] || 0) + 1; deg[e.o] = (deg[e.o] || 0) + 1; rel[e.p] = (rel[e.p] || 0) + 1; });
+  const name = id => graph.nodes.find(x => x.id == id).name;
+  const top = Object.entries(deg).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const acc = graph.edges.filter(e => e.status === 'accepted').length;
+  const M = [['Nodes', n], ['Edges', m], ['Average degree', (2 * m / n).toFixed(2)], ['Density (directed)', (m / (n * (n - 1) || 1)).toFixed(3)],
+    ['Connected components', comps], ['Isolated entities', graph.nodes.length - n], ['Accepted / pending triples', `${acc} / ${m - acc}`]];
+  const mx = Math.max(...Object.values(rel));
+  $('statOut').innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:24px">
+    <table>${M.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('')}</table>
+    <div><b>Relation types</b>${Object.entries(rel).map(([k, v]) => `<div style="margin:6px 0"><span class="tag">${k}</span> ${v}<div class="bar" style="width:${v / mx * 100}%"></div></div>`).join('')}</div>
+    <div><b>Most connected entities</b>${top.map(([id, d]) => `<div lang="bn" style="margin:6px 0">${esc(name(id))} <span class="tag">${d}</span></div>`).join('')}</div></div>`;
+}
+
+/* ---------- Evaluation ---------- */
+const prf = (P, G) => { const tp = [...P].filter(x => G.has(x)).length, p = P.size ? tp / P.size : 0, r = G.size ? tp / G.size : 0;
+  return {tp, fp: P.size - tp, fn: G.size - tp, p, r, f: p + r ? 2 * p * r / (p + r) : 0}; };
+$('goldDemo').onclick = () => { $('gold').value = JSON.stringify({entities: [["Microsoft","ORGANIZATION"],["Bill Gates","PERSON"],["Paul Allen","PERSON"],["1975","DATE"],["Redmond","LOCATION"],["Washington","LOCATION"],["Seattle","LOCATION"],["India","LOCATION"],["South Asia","LOCATION"],["New Delhi","LOCATION"],["ISRO","ORGANIZATION"],["Bengaluru","LOCATION"]], triples: [["Bill Gates","FOUNDED","Microsoft"],["Paul Allen","FOUNDED","Microsoft"],["Microsoft","FOUNDED_IN_YEAR","1975"],["Microsoft","HEADQUARTERED_IN","Redmond"],["Bill Gates","LIVES_IN","Seattle"],["India","PART_OF","South Asia"],["New Delhi","CAPITAL_OF","India"],["ISRO","LOCATED_IN","Bengaluru"]]}, null, 1); };
+$('evBtn').onclick = () => {
+  let g; try { g = JSON.parse($('gold').value); } catch (e) { return $('evOut').innerHTML = '<p class="err">Gold annotations must be valid JSON.</p>'; }
+  const k = a => a.join('|').normalize('NFC'), PT = graph.edges.map(e => [e.sn, e.p, e.tn]), GT = g.triples || [];
+  const R = [['NER (exact entity and type)', prf(new Set(graph.nodes.map(n => k([n.name, n.type]))), new Set((g.entities || []).map(k)))],
+             ['Relation extraction (exact triple)', prf(new Set(PT.map(k)), new Set(GT.map(k)))]];
+  for (const p of new Set([...PT, ...GT].map(t => t[1]))) R.push(['\u00a0\u00a0' + p, prf(new Set(PT.filter(t => t[1] == p).map(k)), new Set(GT.filter(t => t[1] == p).map(k)))]);
+  $('evOut').innerHTML = `<table><thead><tr><th>Task</th><th>TP</th><th>FP</th><th>FN</th><th>Precision</th><th>Recall</th><th>F1</th></tr></thead><tbody>${R.map(([n, s]) =>
+    `<tr><td>${n}</td><td>${s.tp}</td><td>${s.fp}</td><td>${s.fn}</td><td>${s.p.toFixed(3)}</td><td>${s.r.toFixed(3)}</td><td><b>${s.f.toFixed(3)}</b></td></tr>`).join('')}</tbody></table>
+    <p class="note">Report these as measured results only for a real annotated test set, not the demo gold.</p>`;
+};
+
+/* ---------- Dataset import ---------- */
+let ds = null;
+const hasText = t => /\p{L}/u.test(t);
+function parseCsv(t) {
+  const rows = []; let r = [], c = '', q = false;
+  for (let i = 0; i < t.length; i++) { const ch = t[i];
+    if (q) { if (ch == '"') { if (t[i + 1] == '"') { c += '"'; i++; } else q = false; } else c += ch; }
+    else if (ch == '"') q = true; else if (ch == ',') { r.push(c); c = ''; }
+    else if (ch == '\n' || ch == '\r') { if (ch == '\r' && t[i + 1] == '\n') i++; r.push(c); rows.push(r); r = []; c = ''; } else c += ch; }
+  if (c || r.length) { r.push(c); rows.push(r); }
+  const h = rows.shift().map(x => x.trim().replace(/^\ufeff/, ''));
+  return rows.filter(x => x.length > 1 || x[0]).map(x => Object.fromEntries(h.map((key, i) => [key, x[i] || ''])));
+}
+function loadDs(name, rows) {
+  rows = rows.map(r => typeof r == 'string' ? {text: r} : r);
+  if (!rows.length) return $('dsInfo').textContent = 'The file has no rows.';
+  ds = {name, rows}; const cols = Object.keys(rows[0]);
+  $('dsCol').innerHTML = cols.map(c => `<option>${esc(c)}</option>`).join('');
+  $('dsCol').value = cols.find(c => /text|content|sentence|body/i.test(c)) || cols[0];
+  dsView();
+}
+function dsTexts() { const col = $('dsCol').value; return ds.rows.map(r => String(r[col] ?? '').trim()); }
+function dsValid() { const seen = new Set(); return dsTexts().map(t => { const bad = !t ? 'empty' : seen.has(t) ? 'duplicate' : !hasText(t) ? 'no text characters' : ''; seen.add(t); return bad; }); }
+function dsView() {
+  if (!ds) return; const T = dsTexts(), V = dsValid(), ok = V.filter(v => !v).length;
+  $('dsInfo').textContent = `${ds.name}: ${T.length} rows. Valid ${ok}. Empty ${V.filter(v => v == 'empty').length}, duplicate ${V.filter(v => v == 'duplicate').length}, invalid ${V.filter(v => v == 'no text characters').length}. Source: uploaded file, imported ${new Date().toISOString().slice(0, 10)}.`;
+  $('dsPrev').innerHTML = '<thead><tr><th>#</th><th>Text</th><th>Check</th></tr></thead><tbody>' + T.slice(0, 8).map((t, i) =>
+    `<tr><td>${i + 1}</td><td lang="bn">${esc(t.slice(0, 140))}</td><td>${V[i] || 'valid'}</td></tr>`).join('') + '</tbody>';
+}
+$('dsCol').onchange = dsView;
+$('dsFile').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return; const t = await f.text(), x = f.name.split('.').pop().toLowerCase();
+  try { loadDs(f.name, x == 'csv' ? parseCsv(t) : x == 'jsonl' ? t.split('\n').filter(Boolean).map(l => JSON.parse(l)) :
+    x == 'json' ? (j => Array.isArray(j) ? j : Object.values(j))(JSON.parse(t)) : t.split(/\n+/).filter(s => s.trim())); }
+  catch (err) { $('dsInfo').textContent = 'Could not read this file: ' + err.message; }
+};
+$('dsSample').onclick = () => loadDs('SAMPLE (DEMONSTRATION DATA)', [
+  {id: 1, text: 'রবীন্দ্রনাথ ঠাকুর কলকাতায় জন্মগ্রহণ করেন।'}, {id: 2, text: 'বিশ্বভারতী শান্তিনিকেতনে অবস্থিত।'},
+  {id: 3, text: 'ঢাকা বাংলাদেশের রাজধানী।'}, {id: 4, text: 'ঢাকা বাংলাদেশের রাজধানী।'}, {id: 5, text: 'Dhaka is the capital of Bangladesh.'}, {id: 6, text: ''}]);
+$('dsRun').onclick = async () => {
+  if (!ds) return $('dsInfo').textContent = 'Load a dataset first.';
+  const T = dsTexts(), V = dsValid(), idx = T.map((_, i) => i).filter(i => !V[i]); let triples = 0;
+  for (let n = 0; n < idx.length; n++) {
+    $('dsInfo').textContent = `Processing ${n + 1} of ${idx.length}…`;
+    const r = await fetch('/api/process', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: T[idx[n]], title: `${ds.name} #${idx[n] + 1}`, append: n > 0})});
+    if (r.ok) triples += (await r.json()).triples.length;
+  }
+  $('dsInfo').textContent = `Done. Processed ${idx.length} rows and extracted ${triples} triples. Open the Graph tab to see them.`;
+  refresh();
+};
+
+tab('graph');
+refresh();
+</script>
+</body>
+</html>
